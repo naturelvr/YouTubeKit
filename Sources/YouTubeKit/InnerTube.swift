@@ -209,6 +209,33 @@ class InnerTube {
         struct PlayabilityStatus: Decodable {
             let status: String?
             let reason: String?
+            /// Extra detail some error screens carry, e.g. a region or bot-check explanation.
+            let subreason: String?
+
+            private enum CodingKeys: String, CodingKey {
+                case status, reason, errorScreen
+            }
+
+            private struct ErrorScreen: Decodable {
+                let playerErrorMessageRenderer: Renderer?
+                struct Renderer: Decodable {
+                    let subreason: Text?
+                }
+                struct Text: Decodable {
+                    let simpleText: String?
+                    let runs: [Run]?
+                    struct Run: Decodable { let text: String? }
+                }
+            }
+
+            init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                status = try container.decodeIfPresent(String.self, forKey: .status)
+                reason = try container.decodeIfPresent(String.self, forKey: .reason)
+                // optional detail: an unexpected shape must not break extraction
+                let text = (try? container.decodeIfPresent(ErrorScreen.self, forKey: .errorScreen))?.playerErrorMessageRenderer?.subreason
+                subreason = text?.simpleText ?? text?.runs?.compactMap(\.text).joined()
+            }
         }
 
         struct VideoDetails: Decodable {
