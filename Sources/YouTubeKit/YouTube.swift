@@ -62,6 +62,7 @@ public class YouTube {
     private var _ytcfg: Extraction.YtCfg?
     
     private var _fmtStreams: [Stream]?
+    private var _allStreams: [Stream]?
     
     private var initialData: Data?
 
@@ -285,6 +286,7 @@ public class YouTube {
                     let videoInfos = try await self.videoInfos
                     
                     var streams = [Stream]()
+                    var allStreams = [Stream]()
                     var existingITags = Set<Int>()
                     
                     func process(videoInfo: InnerTube.VideoInfo) async throws {
@@ -308,6 +310,8 @@ public class YouTube {
                         
                         let newStreams = streamManifest.compactMap { try? Stream(format: $0, availableAt: videoInfo.streamsAvailableAt, source: videoInfo.source) }
                         
+                        allStreams.append(contentsOf: newStreams)
+                        
                         // make sure only one stream per itag exists
                         for stream in newStreams {
                             if existingITags.insert(stream.itag.itag).inserted {
@@ -328,6 +332,7 @@ public class YouTube {
                         }
                     }
                     
+                    self._allStreams = allStreams
                     return streams
 #endif
                     
@@ -341,6 +346,16 @@ public class YouTube {
             
             _fmtStreams = result
             return result
+        }
+    }
+    
+    /// Like `streams`, but keeps every client's streams: the same itag can appear once per client,
+    /// each with its own `source` and `availableAt`. Uses the same responses as `streams` (no extra requests).
+    /// With the remote method this is the same as `streams`.
+    public var allStreams: [Stream] {
+        get async throws {
+            let streams = try await streams
+            return _allStreams ?? streams
         }
     }
     
