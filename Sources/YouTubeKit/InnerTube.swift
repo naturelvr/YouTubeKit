@@ -190,6 +190,8 @@ class InnerTube {
         let adPlacements: [AdPlacement]?
         /// YouTube counts the preroll waiting period from when it sent this response.
         let receivedAt: Date
+        /// The client that produced this response, e.g. "tvSamsung". Set by the caller after decoding.
+        var source: String?
 
         private enum CodingKeys: String, CodingKey {
             case playabilityStatus, streamingData, videoDetails, adSlots, adPlacements
@@ -204,6 +206,7 @@ class InnerTube {
             adSlots = try? container.decodeIfPresent([AdSlot].self, forKey: .adSlots)
             adPlacements = try? container.decodeIfPresent([AdPlacement].self, forKey: .adPlacements)
             receivedAt = Date()
+            source = nil
         }
 
         struct PlayabilityStatus: Decodable {

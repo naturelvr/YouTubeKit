@@ -17,13 +17,18 @@ extension InnerTube.VideoInfo {
     }
 
     var prerollWaitDuration: TimeInterval {
+        prerollAds.map(\.waitDuration).reduce(0, +)
+    }
+
+    /// Ads that play before the content, in web (`adSlots`) and TV (`adPlacements`) format.
+    var prerollAds: [VideoAd] {
         let slotAds = (adSlots ?? [])
             .filter { $0.adSlotRenderer?.adSlotMetadata?.triggerEvent == "SLOT_TRIGGER_EVENT_BEFORE_CONTENT" }
             .flatMap { $0.adSlotRenderer?.fulfillmentContent?.fulfilledLayout?.playerBytesAdLayoutRenderer?.renderingContent?.videoAds ?? [] }
         let placementAds = (adPlacements ?? [])
             .filter { $0.adPlacementRenderer?.config?.adPlacementConfig?.kind == "AD_PLACEMENT_KIND_START" }
             .flatMap { $0.adPlacementRenderer?.renderer?.videoAds ?? [] }
-        return (slotAds + placementAds).map(\.waitDuration).reduce(0, +)
+        return slotAds + placementAds
     }
 
     /// Ad format of web clients.

@@ -20,4 +20,12 @@ public struct PlayabilityReport: Sendable, Equatable {
     public let hasStreams: Bool
     /// Set when the request itself failed (no response to read).
     public let requestError: String?
+    /// Milliseconds from sending the request until the response was decoded (or the request failed).
+    public let responseMs: Int?
+    /// Number of ads that play before the content.
+    public let prerollAdCount: Int
+    /// Seconds the streams of this response are held back for those ads; the value `Stream.availableAt` uses.
+    public let prerollWait: TimeInterval
+    /// Itags of all formats the response returned (before dubbed audio is filtered out), sorted.
+    public let itags: [Int]
 }

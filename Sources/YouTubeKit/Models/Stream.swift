@@ -34,8 +34,11 @@ public struct Stream: Sendable {
     /// Earliest time YouTube serves `url`. A request before that can fail with 403 for the lifetime of the URL,
     /// so call `waitUntilAvailable()` before requesting `url` yourself.
     public let availableAt: Date
+
+    /// The client whose response this stream came from, e.g. "tvSamsung". Nil for remote streams.
+    public let source: String?
     
-    init(format: InnerTube.StreamingData.Format, availableAt: Date) throws {
+    init(format: InnerTube.StreamingData.Format, availableAt: Date, source: String? = nil) throws {
         guard let url = format.url.flatMap({ URL(string: $0) }),
               let itag = ITag(format.itag) else {
             throw YouTubeKitError.extractError
@@ -73,6 +76,7 @@ public struct Stream: Sendable {
         self.averageBitrate = format.averageBitrate
         self.filesize = format.contentLength.flatMap { Int($0) }
         self.availableAt = availableAt
+        self.source = source
     }
     
     init(remoteStream: RemoteStream) throws {
@@ -97,6 +101,7 @@ public struct Stream: Sendable {
         
         // created right after the streams arrive, so latency only makes this later than needed
         self.availableAt = Date().addingTimeInterval(TimeInterval(remoteStream.availableInMs ?? 0) / 1000)
+        self.source = nil
         
         // Backward compatibility for deprecated `subtype` and `mimeType`
         self.type = (remoteStream.videoCodec != nil) ? "video" : "audio"

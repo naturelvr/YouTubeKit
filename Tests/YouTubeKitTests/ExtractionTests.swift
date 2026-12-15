@@ -67,6 +67,7 @@ final class ExtractionTests: XCTestCase {
         """#
         let videoInfos = try JSONDecoder().decode([InnerTube.VideoInfo].self, from: Data(json.utf8))
         XCTAssertEqual(videoInfos.map(\.prerollWaitDuration), [16, 0])
+        XCTAssertEqual(videoInfos.map(\.prerollAds.count), [4, 0])
         XCTAssertEqual(videoInfos[1].videoDetails?.videoId, "abc")
     }
 

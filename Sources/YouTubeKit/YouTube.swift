@@ -29,13 +29,29 @@ public class YouTube {
     /// last extraction. Kept when extraction throws.
     public var playabilityReports: [PlayabilityReport] { _playabilityReports }
 
-    private func report(_ source: String, _ videoInfo: InnerTube.VideoInfo) {
+    private func report(_ source: String, _ videoInfo: InnerTube.VideoInfo, startedAt: Date) {
         let status = videoInfo.playabilityStatus
-        _playabilityReports.append(PlayabilityReport(source: source, status: status?.status, reason: status?.reason, subreason: status?.subreason, hasStreams: videoInfo.streamingData != nil, requestError: nil))
+        let formats = (videoInfo.streamingData?.formats ?? []) + (videoInfo.streamingData?.adaptiveFormats ?? [])
+        _playabilityReports.append(PlayabilityReport(
+            source: source, status: status?.status, reason: status?.reason, subreason: status?.subreason,
+            hasStreams: videoInfo.streamingData != nil, requestError: nil,
+            responseMs: Self.milliseconds(from: startedAt, to: videoInfo.receivedAt),
+            prerollAdCount: videoInfo.prerollAds.count, prerollWait: videoInfo.prerollWaitDuration,
+            itags: formats.map(\.itag).sorted()
+        ))
     }
 
-    private func report(_ source: String, error: Error) {
-        _playabilityReports.append(PlayabilityReport(source: source, status: nil, reason: nil, subreason: nil, hasStreams: false, requestError: String(describing: error)))
+    private func report(_ source: String, error: Error, startedAt: Date) {
+        _playabilityReports.append(PlayabilityReport(
+            source: source, status: nil, reason: nil, subreason: nil,
+            hasStreams: false, requestError: String(describing: error),
+            responseMs: Self.milliseconds(from: startedAt, to: Date()),
+            prerollAdCount: 0, prerollWait: 0, itags: []
+        ))
+    }
+
+    private static func milliseconds(from start: Date, to end: Date) -> Int {
+        Int((end.timeIntervalSince(start) * 1000).rounded())
     }
     
     private var _watchHTML: String?
@@ -157,7 +173,7 @@ public class YouTube {
         guard case let (status, messages)? = try? Extraction.playabilityStatus(watchHTML: html) else {
             return
         }
-        _playabilityReports.append(PlayabilityReport(source: "watchPage", status: status?.rawValue, reason: messages.first, subreason: messages.dropFirst().first, hasStreams: false, requestError: nil))
+        _playabilityReports.append(PlayabilityReport(source: "watchPage", status: status?.rawValue, reason: messages.first, subreason: messages.dropFirst().first, hasStreams: false, requestError: nil, responseMs: nil, prerollAdCount: 0, prerollWait: 0, itags: []))
 
         switch status {
         case .unplayable:
@@ -290,7 +306,7 @@ public class YouTube {
                         // filter out dubbed audio tracks
                         streamManifest = Extraction.filterOutDubbedAudio(streamManifest: streamManifest)
                         
-                        let newStreams = streamManifest.compactMap { try? Stream(format: $0, availableAt: videoInfo.streamsAvailableAt) }
+                        let newStreams = streamManifest.compactMap { try? Stream(format: $0, availableAt: videoInfo.streamsAvailableAt, source: videoInfo.source) }
                         
                         // make sure only one stream per itag exists
                         for stream in newStreams {
@@ -390,27 +406,29 @@ public class YouTube {
             
             let innertubeClients: [InnerTube.ClientType] = [.tvSamsung, .visionOS, .web]
             
-            let results: [Result<InnerTube.VideoInfo, Error>] = await innertubeClients.concurrentMap { [videoID, useOAuth, allowOAuthCache] client in
+            let results: [(result: Result<InnerTube.VideoInfo, Error>, startedAt: Date)] = await innertubeClients.concurrentMap { [videoID, useOAuth, allowOAuthCache] client in
                 let innertube = InnerTube(client: client, signatureTimestamp: signatureTimestamp, ytcfg: ytcfg, useOAuth: useOAuth, allowCache: allowOAuthCache)
+                let startedAt = Date()
                 
                 do {
-                    let innertubeResponse = try await innertube.player(videoID: videoID)
-                    return .success(innertubeResponse)
+                    var innertubeResponse = try await innertube.player(videoID: videoID)
+                    innertubeResponse.source = client.rawValue
+                    return (.success(innertubeResponse), startedAt)
                 } catch let error {
-                    return .failure(error)
+                    return (.failure(error), startedAt)
                 }
             }
             
             var videoInfos = [InnerTube.VideoInfo]()
             var errors = [Error]()
             
-            for (client, result) in zip(innertubeClients, results) {
-                switch result {
+            for (client, entry) in zip(innertubeClients, results) {
+                switch entry.result {
                 case .success(let innertubeResponse):
-                    report(client.rawValue, innertubeResponse)
+                    report(client.rawValue, innertubeResponse, startedAt: entry.startedAt)
                     videoInfos.append(innertubeResponse)
                 case .failure(let error):
-                    report(client.rawValue, error: error)
+                    report(client.rawValue, error: error, startedAt: entry.startedAt)
                     errors.append(error)
                 }
             }
@@ -443,14 +461,16 @@ public class YouTube {
             try await ytcfg
         }
         let innertube = InnerTube(client: client, signatureTimestamp: signatureTimestamp, ytcfg: ytcfg, useOAuth: useOAuth, allowCache: allowOAuthCache)
-        let videoInfo: InnerTube.VideoInfo
+        var videoInfo: InnerTube.VideoInfo
+        let startedAt = Date()
         do {
             videoInfo = try await innertube.player(videoID: videoID)
         } catch {
-            report(client.rawValue, error: error)
+            report(client.rawValue, error: error, startedAt: startedAt)
             throw error
         }
-        report(client.rawValue, videoInfo)
+        videoInfo.source = client.rawValue
+        report(client.rawValue, videoInfo, startedAt: startedAt)
         
         // ignore if incorrect videoID
         if videoInfo.videoDetails?.videoId != videoID {
@@ -465,14 +485,16 @@ public class YouTube {
         let signatureTimestamp = try await signatureTimestamp
         let ytcfg = try await ytcfg
         let innertube = InnerTube(client: .webCreator, signatureTimestamp: signatureTimestamp, ytcfg: ytcfg, useOAuth: useOAuth, allowCache: allowOAuthCache)
-        let innertubeResponse: InnerTube.VideoInfo
+        var innertubeResponse: InnerTube.VideoInfo
+        let startedAt = Date()
         do {
             innertubeResponse = try await innertube.player(videoID: videoID)
         } catch {
-            report(InnerTube.ClientType.webCreator.rawValue, error: error)
+            report(InnerTube.ClientType.webCreator.rawValue, error: error, startedAt: startedAt)
             throw error
         }
-        report(InnerTube.ClientType.webCreator.rawValue, innertubeResponse)
+        innertubeResponse.source = InnerTube.ClientType.webCreator.rawValue
+        report(InnerTube.ClientType.webCreator.rawValue, innertubeResponse, startedAt: startedAt)
 
         if innertubeResponse.playabilityStatus?.status == "UNPLAYABLE" || innertubeResponse.playabilityStatus?.status == "LOGIN_REQUIRED" {
             throw YouTubeKitError.videoAgeRestricted
